@@ -119,6 +119,10 @@ class EditorState extends State<Editor> {
     }
   }
 
+  void _logEditor(String tag, [Object? extra]) {
+    debugPrint('[EDITOR][$tag] $extra');
+  }
+
   var history = EditorHistory();
 
   late bool needsNaming = widget.needsNaming && stows.editorPromptRename.value;
@@ -522,7 +526,19 @@ class EditorState extends State<Editor> {
   PointerDeviceKind? currentPointerKind;
   double? currentPressure;
   bool isDrawGesture(ScaleStartDetails details) {
-    if (coreInfo.readOnly) return false;
+    _logEditor(
+      'isDrawGesture enter',
+      'focal=${details.focalPoint} pointers=${details.pointerCount} '
+      'currentTool=${currentTool.runtimeType} '
+      'pointerKind=$currentPointerKind pressure=$currentPressure '
+      'fingerDrawing=${stows.editorFingerDrawing.value} '
+      'isHovering=$isHovering stylusButtonPressed=$stylusButtonPressed',
+    );
+
+    if (coreInfo.readOnly) {
+      _logEditor('isDrawGesture reject', 'readOnly');
+      return false;
+    }
 
     CanvasImage.activeListener
         .notifyListenersPlease(); // un-select active image
@@ -531,6 +547,7 @@ class EditorState extends State<Editor> {
     if (lastSeenPointerCount >= 2) {
       // was a zoom gesture, ignore
       lastSeenPointerCount = lastSeenPointerCount;
+      _logEditor('isDrawGesture reject', 'lastSeenPointerCount >= 2');
       return false;
     } else if (details.pointerCount >= 2) {
       // is a zoom gesture, remove accidental stroke
@@ -541,34 +558,49 @@ class EditorState extends State<Editor> {
         if (item != null) undo(item);
       }
       lastSeenPointerCount = details.pointerCount;
+      _logEditor('isDrawGesture reject', 'details.pointerCount >= 2');
       return false;
     } else {
       // is a stroke
       lastSeenPointerCount = details.pointerCount;
     }
 
+
     dragPageIndex = onWhichPageIsFocalPoint(details.focalPoint);
-    if (dragPageIndex == null) return false;
+    if (dragPageIndex == null) {
+      _logEditor('isDrawGesture reject', 'dragPageIndex == null');
+      return false;
+    }
 
     if (currentTool == Tool.textEditing) {
+      _logEditor('isDrawGesture reject', 'textEditing');
       return false;
     } else if (stows.editorFingerDrawing.value ||
         currentPointerKind == PointerDeviceKind.stylus ||
         currentPointerKind == PointerDeviceKind.invertedStylus ||
         currentPressure != null) {
+      _logEditor('isDrawGesture accept', 'stylus/fingerDrawing/pressure path');
       return true;
     } else {
-      log.fine('Non-stylus found, rejected stroke');
+      _logEditor('isDrawGesture reject', 'non-stylus');
       return false;
     }
   }
 
   void onDrawStart(ScaleStartDetails details) {
+    _logEditor(
+      'onDrawStart',
+      'tool=${currentTool.runtimeType} dragPageIndex=$dragPageIndex '
+      'pointerKind=$currentPointerKind pressure=$currentPressure '
+      'stylusButtonPressed=$stylusButtonPressed',
+    );
+
     final page = coreInfo.pages[dragPageIndex!];
     final position = page.renderBox!.globalToLocal(details.focalPoint);
     history.canRedo = false;
 
     if (currentTool is Pen) {
+      _logEditor('onDrawStart', 'Pen start at $position');
       (currentTool as Pen).onDragStart(
         position,
         page,
@@ -576,6 +608,7 @@ class EditorState extends State<Editor> {
         currentPressure,
       );
     } else if (currentTool is Eraser) {
+      _logEditor('onDrawStart', 'Eraser start at $position');
       for (final stroke in (currentTool as Eraser).checkForOverlappingStrokes(
         position,
         page.strokes,
@@ -584,16 +617,17 @@ class EditorState extends State<Editor> {
       }
       removeExcessPages();
     } else if (currentTool is Select) {
+      _logEditor('onDrawStart', 'Select start at $position');
       final select = currentTool as Select;
       if (select.doneSelecting &&
           select.selectResult.pageIndex == dragPageIndex! &&
           select.selectResult.path.contains(position)) {
-        // drag selection in onDrawUpdate
       } else {
         select.onDragStart(position, dragPageIndex!);
-        history.canRedo = true; // selection doesn't affect history
+        history.canRedo = true;
       }
     } else if (currentTool is LaserPointer) {
+      _logEditor('onDrawStart', 'Laser start at $position');
       (currentTool as LaserPointer).onDragStart(position, page, dragPageIndex!);
     }
 
@@ -604,11 +638,15 @@ class EditorState extends State<Editor> {
       Select.currentSelect.unselect();
     }
 
-    // setState to let canvas know about currentStroke
     setState(() {});
   }
 
   void onDrawUpdate(ScaleUpdateDetails details) {
+    _logEditor(
+      'onDrawUpdate',
+      'tool=${currentTool.runtimeType} focal=${details.focalPoint}',
+    );
+
     final page = coreInfo.pages[dragPageIndex!];
     final position = page.renderBox!.globalToLocal(details.focalPoint);
     final offset = position - previousPosition;
@@ -617,10 +655,12 @@ class EditorState extends State<Editor> {
       (currentTool as Pen).onDragUpdate(position, currentPressure);
       page.redrawStrokes();
     } else if (currentTool is Eraser) {
-      for (final stroke in (currentTool as Eraser).checkForOverlappingStrokes(
+      final erased = (currentTool as Eraser).checkForOverlappingStrokes(
         position,
         page.strokes,
-      )) {
+      );
+      _logEditor('onDrawUpdate', 'eraser overlaps=${erased.length}');
+      for (final stroke in erased) {
         page.strokes.remove(stroke);
       }
       page.redrawStrokes();
@@ -643,16 +683,25 @@ class EditorState extends State<Editor> {
       (currentTool as LaserPointer).onDragUpdate(position);
       page.redrawStrokes();
     }
+
     previousPosition = position;
     moveOffset += offset;
   }
 
   void onDrawEnd(ScaleEndDetails details) {
+    _logEditor(
+      'onDrawEnd',
+      'tool=${currentTool.runtimeType} '
+      'stylusButtonPressed=$stylusButtonPressed tmpTool=${tmpTool?.runtimeType}',
+    );
+
     final page = coreInfo.pages[dragPageIndex!];
     bool shouldSave = true;
+
     setState(() {
       if (currentTool is Pen) {
         final newStroke = (currentTool as Pen).onDragEnd();
+        _logEditor('onDrawEnd', 'Pen newStroke=${newStroke != null}');
         if (newStroke == null) return;
         if (newStroke.isEmpty) return;
 
@@ -674,12 +723,13 @@ class EditorState extends State<Editor> {
         );
       } else if (currentTool is Eraser) {
         final erased = (currentTool as Eraser).onDragEnd();
+        _logEditor('onDrawEnd', 'Eraser erased=${erased.length}');
         if (tmpTool != null &&
             (stylusButtonPressed || stows.disableEraserAfterUse.value)) {
-          // restore previous tool
           stylusButtonPressed = false;
           currentTool = tmpTool!;
           tmpTool = null;
+          _logEditor('onDrawEnd', 'restored tool -> ${currentTool.runtimeType}');
         }
         if (erased.isEmpty) return;
         history.recordChange(
@@ -742,6 +792,7 @@ class EditorState extends State<Editor> {
   void updatePointerData(PointerDeviceKind kind, double? pressure) {
     currentPointerKind = kind;
     currentPressure = pressure;
+    _logEditor('updatePointerData', 'kind=$kind pressure=$pressure');    
   }
 
   void onHovering() {
@@ -753,22 +804,42 @@ class EditorState extends State<Editor> {
   }
 
   void onStylusButtonChanged(bool buttonPressed) {
-    // whether the stylus button is or was pressed
+    _logEditor(
+      'onStylusButtonChanged',
+      'buttonPressed=$buttonPressed isHovering=$isHovering '
+      'currentTool=${currentTool.runtimeType} '
+      'tmpTool=${tmpTool?.runtimeType} '
+      'stylusButtonPressed(before)=$stylusButtonPressed',
+    );
+
     stylusButtonPressed = stylusButtonPressed || buttonPressed;
 
     if (isHovering) {
       if (buttonPressed) {
-        if (currentTool is Eraser) return;
+        if (currentTool is Eraser) {
+          _logEditor('onStylusButtonChanged', 'already eraser');
+          return;
+        }
         tmpTool = currentTool;
         currentTool = Eraser();
+        _logEditor(
+          'onStylusButtonChanged',
+          'switch -> Eraser tmpTool=${tmpTool?.runtimeType}',
+        );
         setState(() {});
       } else {
         if (tmpTool != null && currentTool is Eraser) {
           currentTool = tmpTool!;
           tmpTool = null;
+          _logEditor(
+            'onStylusButtonChanged',
+            'restore tool -> ${currentTool.runtimeType}',
+          );
           setState(() {});
         }
       }
+    } else {
+      _logEditor('onStylusButtonChanged', 'ignored because !isHovering');
     }
   }
 

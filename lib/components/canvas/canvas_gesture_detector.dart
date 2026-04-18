@@ -159,6 +159,24 @@ class CanvasGestureDetectorState extends State<CanvasGestureDetector> {
   /// Otherwise, panning can be done in any (i.e. diagonal) direction.
   late bool axisAlignedPanLock = stows.lastAxisAlignedPanLock.value;
 
+    void _logPointerEvent(String tag, PointerEvent event) {
+      debugPrint(
+        '[PTR][$tag] '
+        'type=${event.runtimeType} '
+        'kind=${event.kind} '
+        'pointer=${event.pointer} '
+        'buttons=${event.buttons} '
+        'stylusBtn=${(event.buttons & kPrimaryStylusButton) != 0} '
+        'down=${event.down} '
+        'synth=${event.synthesized} '
+        'pos=${event.position} '
+        'local=${event.localPosition} '
+        'pressure=${event.pressure} '
+        'pressureMin=${event.pressureMin} '
+        'pressureMax=${event.pressureMax}',
+      );
+    }
+
   void zoomIn() => widget._transformationController.value =
       setZoom(
         scaleDelta: 0.1,
@@ -418,6 +436,7 @@ class CanvasGestureDetectorState extends State<CanvasGestureDetector> {
   }
 
   void _listenerPointerEvent(PointerEvent event) {
+    _logPointerEvent('DOWN/MOVE', event);
     final isStylus =
         event.kind == PointerDeviceKind.stylus ||
         event.kind == PointerDeviceKind.invertedStylus;
@@ -446,6 +465,7 @@ class CanvasGestureDetectorState extends State<CanvasGestureDetector> {
   var stylusButtonWasPressed = false;
 
   void _listenerPointerHoverEvent(PointerEvent event) {
+    _logPointerEvent('HOVER', event);
     if (event.kind != PointerDeviceKind.stylus) return;
 
     // Apparently flutter synthesizes a hover event on pointer down,
@@ -462,6 +482,7 @@ class CanvasGestureDetectorState extends State<CanvasGestureDetector> {
   }
 
   void _listenerPointerUpEvent(PointerEvent event) {
+    _logPointerEvent('UP', event);    
     widget.updatePointerData(event.kind, null);
     stylusButtonWasPressed = false;
     widget.onStylusButtonChanged(false);

@@ -502,6 +502,10 @@ class _InteractiveCanvasViewerState extends State<InteractiveCanvasViewer>
   // https://github.com/flutter/flutter/issues/57698
   final bool _rotateEnabled = false;
 
+  void _logGesture(String tag, [Object? extra]) {
+    debugPrint('[GESTURE][$tag] $extra');
+  }
+
   // The _boundaryRect is calculated by adding the boundaryMargin to the size of
   // the child.
   Rect get _boundaryRect {
@@ -720,6 +724,12 @@ class _InteractiveCanvasViewerState extends State<InteractiveCanvasViewer>
   // Handle the start of a gesture. All of pan, scale, and rotate are handled
   // with GestureDetector's scale gesture.
   void _onScaleStart(ScaleStartDetails details) {
+
+    _logGesture(
+      'START',
+      'focal=${details.focalPoint} local=${details.localFocalPoint} pointers=${details.pointerCount}',
+    );
+
     if (_controller.isAnimating) {
       _controller.stop();
       _controller.reset();
@@ -763,10 +773,19 @@ class _InteractiveCanvasViewerState extends State<InteractiveCanvasViewer>
     } else {
       _gestureType ??= _getGestureType(details);
     }
+
+    _logGesture(
+        'UPDATE state',
+        'gestureType=$_gestureType draw=$isCurrentGestureADrawGesture',
+      );
+
+
     if (!_gestureIsSupported(_gestureType) && !isCurrentGestureADrawGesture) {
+      _logGesture('UPDATE ignored', 'unsupported gesture');
       return;
     }
 
+  
     switch (_gestureType!) {
       case _GestureType.scale:
         assert(_scaleStart != null);
@@ -819,6 +838,7 @@ class _InteractiveCanvasViewerState extends State<InteractiveCanvasViewer>
         // In an effort to keep the behavior similar whether or not scaleEnabled
         // is true, these gestures are thrown away.
         if (details.scale != 1.0) {
+          _logGesture('UPDATE pan ignored', 'details.scale=${details.scale}');
           return;
         }
 
@@ -842,10 +862,18 @@ class _InteractiveCanvasViewerState extends State<InteractiveCanvasViewer>
   // Handle the end of a gesture of _GestureType. All of pan, scale, and rotate
   // are handled with GestureDetector's scale gesture.
   void _onScaleEnd(ScaleEndDetails details) {
+    _logGesture(
+      'END',
+      'velocity=${details.velocity.pixelsPerSecond} '
+      'scaleVelocity=${details.scaleVelocity} '
+      'draw=$isCurrentGestureADrawGesture '
+      'gestureType=$_gestureType',
+    );    
     widget.onInteractionEnd?.call(details);
 
     if (isCurrentGestureADrawGesture) {
       isCurrentGestureADrawGesture = false;
+      _logGesture('END draw', 'calling onDrawEnd');      
       return widget.onDrawEnd?.call(details);
     }
 
